@@ -1,0 +1,4 @@
+numpy
+matplotlib
+basemap==1.3.6
+basemap-data==1.3.2
