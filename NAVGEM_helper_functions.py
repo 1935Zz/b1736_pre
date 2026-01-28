@@ -73,11 +73,14 @@ def get_one_variable_one_time_one_region_NAVGEM(region_name, year, month, day, i
             iii += 1
             if iii > 1:
                 s_list = line.split(',')
-                if float(s_list[0]) >= longitude_min and float(s_list[0]) <= longitude_max:
-                    if float(s_list[1]) >= latitude_min and float(s_list[1]) <= latitude_max:
-                        lon_list.append(float(s_list[0]))
-                        lat_list.append(float(s_list[1]))
-                        value_list.append(float(s_list[2])*mult_fact)
+                if len(s_list) >= 3:
+                    lon_val = float(s_list[0])
+                    lat_val = float(s_list[1])
+                    if lon_val >= longitude_min and lon_val <= longitude_max:
+                        if lat_val >= latitude_min and lat_val <= latitude_max:
+                            lon_list.append(lon_val)
+                            lat_list.append(lat_val)
+                            value_list.append(float(s_list[2])*mult_fact)
     #
     return lon_list, lat_list, value_list
 #

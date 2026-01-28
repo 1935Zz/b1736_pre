@@ -385,6 +385,205 @@ def get_tracks_all_members(region_name, year, month, day, initial_hour, hour_min
     #
     return track_matrix
 
+def get_tropical_cyclones_one_time_GFS_NAVGEM(region_name, year, month, day, initial_hour, forecast_hour, latitude_min, latitude_max, longitude_min, longitude_max, model_name, plot_directory, data_directory):
+    """Get tropical cyclones for GFS or NAVGEM model at one time step.
+    
+    Differences from GEFS:
+    1. For NAVGEM, skip 850 mb vorticity criteria
+    2. For GFS and NAVGEM, wind speed is sqrt(u^2 + v^2) from 10m UGRD and VGRD
+    """
+    model_id = model_name + '_' + year + month + day + initial_hour
+    outfile_name = data_directory + 'location_of_and_category_of_lows_' + region_name + '_' + year + '_' + month + '_' + day + '_' + initial_hour + '_' + forecast_hour + '_' + model_id + '.dat'
+    outfile_name_success = data_directory + 'location_of_and_category_of_lows_' + region_name + '_' + year + '_' + month + '_' + day + '_' + initial_hour + '_' + forecast_hour + '_' + model_id + '.success'
+
+    if os.path.isfile(outfile_name_success):
+        x_list = []
+        y_list = []
+        wind_list = []
+        pressure_list = []
+        with open(outfile_name,'r') as reader:
+            for line in reader.readlines():
+                s = line
+                s_list = s.split(' ')
+                x_list.append(float(s_list[0]))
+                y_list.append(float(s_list[1]))
+                wind_list.append(float(s_list[3]))
+                pressure_list.append(float(s_list[4].strip()))
+        return x_list, y_list, wind_list, pressure_list
+    else:
+        # Get surface pressure - MSLET for GFS, PRMSL for NAVGEM
+        if model_name == 'GFS':
+            pressure_var = 'MSLET'
+            pressure_level = 'mean_sea_level'
+            pressure_mult = 0.01
+        else:  # NAVGEM
+            pressure_var = 'PRMSL'
+            pressure_level = 'mean sea level'
+            pressure_mult = 0.01
+        
+        longitude_list, latitude_list, pressure_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, pressure_var, pressure_level, plot_directory, data_directory, model_name, mult_fact = pressure_mult)
+        
+        # Get vorticity at 850 mb - skip for NAVGEM
+        if model_name == 'GFS':
+            longitude_list, latitude_list, vort850_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'ABSV', '850_mb', plot_directory, data_directory, model_name)
+        else:  # NAVGEM - skip vorticity
+            vort850_list = [0.0] * len(longitude_list)  # Dummy list, won't be used
+        
+        # Get 500 mb to 200 mb mean temperature
+        if model_name == 'GFS':
+            temp_levels = ['500_mb', '400_mb', '300_mb', '200_mb']
+        else:  # NAVGEM - replace underscores with spaces
+            temp_levels = ['500 mb', '400 mb', '300 mb', '200 mb']
+        
+        longitude_list, latitude_list, T500_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'TMP', temp_levels[0], plot_directory, data_directory, model_name)
+        longitude_list, latitude_list, T400_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'TMP', temp_levels[1], plot_directory, data_directory, model_name)
+        longitude_list, latitude_list, T300_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'TMP', temp_levels[2], plot_directory, data_directory, model_name)
+        longitude_list, latitude_list, T200_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'TMP', temp_levels[3], plot_directory, data_directory, model_name)
+        T_mean_list = []
+        for i in range(len(longitude_list)):
+            T_mean_list.append((500*T500_list[i]+400*T400_list[i]+300*T300_list[i]+200*T200_list[i])/(500.0+400+300+200))
+        
+        # Get 1000 mb to 200 mb thickness
+        if model_name == 'GFS':
+            hgt_levels = ['1000_mb', '200_mb']
+        else:  # NAVGEM
+            hgt_levels = ['1000 mb', '200 mb']
+        
+        longitude_list, latitude_list, H1000_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'HGT', hgt_levels[0], plot_directory, data_directory, model_name)
+        longitude_list, latitude_list, H200_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'HGT', hgt_levels[1], plot_directory, data_directory, model_name)
+        thickness_list = []
+        for i in range(len(longitude_list)):
+            thickness_list.append(H200_list[i] - H1000_list[i])
+        
+        # Find extrema
+        pressure_minima_x, pressure_minima_y, pressure_minima_value = get_extrema_fortran(latitude_min, latitude_max, longitude_min, longitude_max, longitude_list, latitude_list, pressure_list, 'min', data_directory, model_resolution = 0.5)
+        
+        if model_name == 'GFS':
+            vorticity_maxima_x, vorticity_maxima_y, vorticity_maxima_value = get_extrema_fortran(latitude_min, latitude_max, longitude_min, longitude_max, longitude_list, latitude_list, vort850_list, 'max', data_directory, model_resolution = 0.5, filter_data = True, filter_value = 3.5e-5)
+        else:  # NAVGEM - skip vorticity check
+            vorticity_maxima_x = []
+            vorticity_maxima_y = []
+            vorticity_maxima_value = []
+        
+        temperature_maxima_x, temperature_maxima_y, temperature_maxima_value = get_extrema_fortran(latitude_min, latitude_max, longitude_min, longitude_max, longitude_list, latitude_list, T_mean_list, 'max', data_directory, model_resolution = 0.5)
+        thickness_maxima_x, thickness_maxima_y, thickness_maxima_value = get_extrema_fortran(latitude_min, latitude_max, longitude_min, longitude_max, longitude_list, latitude_list, thickness_list, 'max', data_directory, model_resolution = 0.5)
+        
+        # For each pressure minima, find the closest vorticity maxima (skip for NAVGEM)
+        possible_storm_list = [False for i in range(len(pressure_minima_x))]
+        if model_name == 'GFS':
+            for i in range(len(pressure_minima_x)):
+                x_pressure = pressure_minima_x[i]
+                y_pressure = pressure_minima_y[i]
+                r2_min = 1.0e30
+                for j in range(len(vorticity_maxima_x)):
+                    x_vort = vorticity_maxima_x[j]
+                    y_vort = vorticity_maxima_y[j]
+                    r2 = get_squared_distance_between_two_points(x_pressure, y_pressure, x_vort, y_vort)
+                    if r2 < r2_min:
+                        r2_min = r2
+                        j_min = j
+                if vorticity_maxima_value[j_min]/3.5e-5 >= 1.0 and np.sqrt(r2_min) < 200.0:
+                    possible_storm_list[i] = True
+        else:  # NAVGEM - all pressure minima are possible storms initially
+            possible_storm_list = [True for i in range(len(pressure_minima_x))]
+        
+        # Check temperature maxima
+        for i in range(len(pressure_minima_x)):
+            x_pressure = pressure_minima_x[i]
+            y_pressure = pressure_minima_y[i]
+            if possible_storm_list[i]:
+                r2_min = 1.0e30
+                for j in range(len(temperature_maxima_x)):
+                    x_temperature = temperature_maxima_x[j]
+                    y_temperature = temperature_maxima_y[j]
+                    r2 = get_squared_distance_between_two_points(x_pressure, y_pressure, x_temperature, y_temperature)
+                    if r2 < r2_min:
+                        r2_min = r2
+                        j_min = j
+                if np.sqrt(r2_min) > 200.0:
+                    possible_storm_list[i] = False
+        
+        # Check thickness maxima
+        for i in range(len(pressure_minima_x)):
+            x_pressure = pressure_minima_x[i]
+            y_pressure = pressure_minima_y[i]
+            if possible_storm_list[i]:
+                r2_min = 1.0e30
+                for j in range(len(thickness_maxima_x)):
+                    x_thickness = thickness_maxima_x[j]
+                    y_thickness = thickness_maxima_y[j]
+                    r2 = get_squared_distance_between_two_points(x_pressure, y_pressure, x_thickness, y_thickness)
+                    if r2 < r2_min:
+                        r2_min = r2
+                        j_min = j
+                if np.sqrt(r2_min) > 200.0:
+                    possible_storm_list[i] = False
+        
+        # Get wind speed - for GFS and NAVGEM, calculate sqrt(u^2 + v^2) from 10m UGRD and VGRD
+        if model_name == 'GFS':
+            u_level = '10_m_above_ground'
+            v_level = '10_m_above_ground'
+        else:  # NAVGEM
+            u_level = '10 m above ground'
+            v_level = '10 m above ground'
+        
+        longitude_list, latitude_list, u_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'UGRD', u_level, plot_directory, data_directory, model_name, mult_fact = 2.23694)
+        longitude_list, latitude_list, v_list = download_one_variable_one_time_one_region_one_model(latitude_min, latitude_max, longitude_min, longitude_max, region_name, year, month, day, initial_hour, forecast_hour, 'VGRD', v_level, plot_directory, data_directory, model_name, mult_fact = 2.23694)
+        
+        # Calculate wind speed as sqrt(u^2 + v^2)
+        wind_list = []
+        for i in range(len(u_list)):
+            wind_list.append(np.sqrt(u_list[i]**2 + v_list[i]**2))
+        
+        storm_x_list = []
+        storm_y_list = []
+        storm_wind_list = []
+        storm_pressure_list = []
+        storm_category_list = []
+        for i in range(len(pressure_minima_x)):
+            x_pressure = pressure_minima_x[i]
+            y_pressure = pressure_minima_y[i]
+            if possible_storm_list[i]:
+                print('Getting Max Wind of Storm')
+                max_wind = get_max_wind_of_storm(longitude_list, latitude_list, wind_list, y_pressure, x_pressure)
+                print('Finished Getting Max Wind of Storm')
+                storm_x_list.append(x_pressure)
+                storm_y_list.append(y_pressure)
+                storm_wind_list.append(max_wind)
+                storm_pressure_list.append(pressure_minima_value[i])
+                storm_category_list.append(convert_wind_to_category(max_wind))
+
+        f = open(outfile_name, "w")
+        for i in range(len(storm_x_list)):
+            f.write(str(storm_x_list[i]) + ' ' + str(storm_y_list[i]) + ' ' + str(storm_category_list[i]) + ' ' + str(storm_wind_list[i]) + ' ' + str(storm_pressure_list[i]) + '\n')
+        f.close()
+
+        g = open(outfile_name_success, "w")
+        g.write("success")
+        g.close()
+
+        return storm_x_list, storm_y_list, storm_wind_list, storm_pressure_list
+
+def get_tracks_one_model(region_name, year, month, day, initial_hour, hour_min, hour_max, hour_step, latitude_min, latitude_max, longitude_min, longitude_max, model_name, plot_directory, data_directory):
+    """Get tracks for a single model (GFS or NAVGEM, not ensemble)."""
+    track_list = []
+    storm_x_matrix = []
+    storm_y_matrix = []
+    storm_wind_matrix = []
+    storm_pressure_matrix = []
+    
+    for i_time in range(hour_min, hour_max + hour_step, hour_step):
+        forecast_hour = str(i_time)
+        storm_x_list, storm_y_list, storm_wind_list, storm_pressure_list = get_tropical_cyclones_one_time_GFS_NAVGEM(region_name, year, month, day, initial_hour, forecast_hour, latitude_min, latitude_max, longitude_min, longitude_max, model_name, plot_directory, data_directory)
+        storm_x_matrix.append(storm_x_list)
+        storm_y_matrix.append(storm_y_list)
+        storm_wind_matrix.append(storm_wind_list)
+        storm_pressure_matrix.append(storm_pressure_list)
+    
+    model_id = model_name + '_' + year + month + day + initial_hour
+    track_list = create_tracks_one_member(storm_x_matrix, storm_y_matrix, storm_wind_matrix, storm_pressure_matrix, model_id)
+    return track_list
+
 
         
         
