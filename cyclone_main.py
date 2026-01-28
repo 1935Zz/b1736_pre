@@ -1,4 +1,4 @@
-from cyclone_plotting import make_one_tropical_cyclone_track_plot
+from cyclone_plotting import make_one_tropical_cyclone_track_plot, make_one_tropical_cyclone_track_plot_by_model
 
 # directory where plots are saved
 plot_directory = '/home/15129/MyAIJob/May212025/Plots/'
@@ -17,11 +17,31 @@ class REGION:
         self.region_name = region_name
 
 
-# model run
-year = '2025'
-month = '05'
-day = '27'
-initial_hour = '12'
+# model runs - can specify multiple models, each with its own initial date and time
+models_config = [
+    {
+        'model': 'GEFS',
+        'year': '2025',
+        'month': '05',
+        'day': '27',
+        'initial_hour': '12'
+    },
+    # Add more models as needed:
+    # {
+    #     'model': 'GFS',
+    #     'year': '2025',
+    #     'month': '05',
+    #     'day': '27',
+    #     'initial_hour': '12'
+    # },
+    # {
+    #     'model': 'NAVGEM',
+    #     'year': '2025',
+    #     'month': '05',
+    #     'day': '27',
+    #     'initial_hour': '12'
+    # }
+]
 
 # regions
 region_list = []
@@ -92,4 +112,10 @@ for i_day in range(len(hour_max_list)):
         longitude_min = region_list[i_region].longitude_min
         longitude_max = region_list[i_region].longitude_max
 
-        make_one_tropical_cyclone_track_plot(region_name, year, month, day, initial_hour, hour_min, hour_max, hour_step, latitude_min, latitude_max, longitude_min, longitude_max, plot_directory, data_directory)
+        # Plot tracks colored by intensity for each model
+        for model_config in models_config:
+            if model_config['model'] == 'GEFS':
+                make_one_tropical_cyclone_track_plot(region_name, model_config['year'], model_config['month'], model_config['day'], model_config['initial_hour'], hour_min, hour_max, hour_step, latitude_min, latitude_max, longitude_min, longitude_max, plot_directory, data_directory)
+        
+        # Plot all tracks colored by model
+        make_one_tropical_cyclone_track_plot_by_model(region_name, models_config, hour_min, hour_max, hour_step, latitude_min, latitude_max, longitude_min, longitude_max, plot_directory, data_directory)
