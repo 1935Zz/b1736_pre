@@ -74,4 +74,4 @@ Do not add helper functions for the GFS and NAVGEM models. Just use the ones alr
 
 ## PR链接
 
-待创建
+https://github.com/1935Zz/b1736_pre/pull/1
